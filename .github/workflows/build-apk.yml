@@ -20,7 +20,7 @@ jobs:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Java 17
@@ -29,38 +29,49 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Locate Android SDK tools
-        shell: bash
-        run: |
-          echo "Searching for sdkmanager..."
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
-            exit 1
-          fi
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "SDK manager found."
-
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)
-          yes | "$SDKMANAGER" --licenses || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
+      - name: Find Android project
+        shell: bash
+        run: |
+          echo "Searching for settings.gradle..."
+          SETTINGS=$(find . -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -not -path "*/.gradle/*" | head -n 1)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: settings.gradle not found!"
+            echo "Check that the Android project files are uploaded."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project found at: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+
+      - name: Check Android SDK
+        shell: bash
+        run: |
+          if [ ! -d "$ANDROID_HOME/platforms" ]; then
+            echo "Android SDK platforms directory not found."
+            exit 1
+          fi
+          echo "Android SDK detected."
+
       - name: Build APK
-        working-directory: RA_GAMEDATA_IFF_EDITOR
-        run: gradle --no-daemon assembleDebug
+        shell: bash
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RA-GAMEDATA-IFF-EDITOR-APK
-          path: RA_GAMEDATA_IFF_EDITOR/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            **/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 7
